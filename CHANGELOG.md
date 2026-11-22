@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `devices` and `livellm_machine_devices` are USB only (a controller or one
+  device): a machine's GPU is `gpu`. The API refuses a GPU named in
+  `devices` (`gpu_not_a_device`).
+- Port groups: the docs no longer say a shifted group lines up for
+  Moonlight. A game-streaming server tells its client its own ports, so it
+  takes a mirrored group of 27 with its base port at the first number plus 5.
+
 ## 0.24.0
 
 - **`data.livellm_gpu_driver`** reads a machine's NVIDIA driver (`state`:

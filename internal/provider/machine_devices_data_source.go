@@ -14,8 +14,8 @@ import (
 	"github.com/qalby-tech/terraform-provider-livellm/internal/client"
 )
 
-// data.livellm_machine_devices — the cluster's devices a machine of the
-// workspace may be given (a GPU, a USB controller): what livellm_vm's devices
+// data.livellm_machine_devices — the cluster's USB devices a machine of the
+// workspace may be given (a controller, one device): what livellm_vm's devices
 // names, how many the cluster has and how many are free. No arguments: the key
 // already pins the workspace.
 type machineDevicesDataSource struct {
@@ -32,7 +32,7 @@ func (d *machineDevicesDataSource) Metadata(_ context.Context, req datasource.Me
 
 func (d *machineDevicesDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "The cluster's devices a machine of this workspace may be given (a GPU, a USB controller), " +
+		Description: "The cluster's USB devices a machine of this workspace may be given (a controller, one device), " +
 			"by the id livellm_vm's devices takes, with how many the cluster has and how many are free.",
 		Attributes: map[string]schema.Attribute{
 			"devices": schema.ListNestedAttribute{
@@ -40,9 +40,9 @@ func (d *machineDevicesDataSource) Schema(_ context.Context, _ datasource.Schema
 				Description: "One entry per device; empty where the cluster offers none to this workspace.",
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
-						"id":    schema.StringAttribute{Computed: true, Description: "What livellm_vm's devices names (\"rtx5090\")."},
+						"id":    schema.StringAttribute{Computed: true, Description: "What livellm_vm's devices names (\"station-usb\")."},
 						"label": schema.StringAttribute{Computed: true, Description: "The device's name (\"NVIDIA RTX 5090\")."},
-						"kind":  schema.StringAttribute{Computed: true, Description: "gpu or usb."},
+						"kind":  schema.StringAttribute{Computed: true, Description: "usb."},
 						"total": schema.Int64Attribute{Computed: true, Description: "How many the cluster has."},
 						"free": schema.Int64Attribute{Computed: true, Description: "How many no machine has. A device is one " +
 							"machine's at a time: giving a machine one that isn't free is refused."},

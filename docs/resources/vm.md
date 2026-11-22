@@ -227,13 +227,15 @@ may run on when it is new, started, grown or moved, else the apply stops with
 room for this machine."): stop or shrink another resource, or give this one
 fewer cores or less memory.
 
-With a graphics card or a USB controller of the cluster's: `devices` names
-them by id; [`livellm_machine_devices`](../data-sources/machine_devices.md)
+With a USB controller or device of the cluster's: `devices` names them by
+id; [`livellm_machine_devices`](../data-sources/machine_devices.md)
 lists them, with how many are free. Each is passed through to the machine,
 which then stays on the server that has it, and a device is one machine's at
 a time. A change reaches a running machine at its next restart. Left out,
 the machine keeps what it has, the console's choice included;
-`devices = []` removes them:
+`devices = []` removes them. A GPU is never a device: give the machine one of
+the workspace's GPUs with `gpu` (a GPU named in `devices` is refused,
+`gpu_not_a_device`):
 
 ```terraform
 resource "livellm_vm" "studio" {
@@ -244,14 +246,15 @@ resource "livellm_vm" "studio" {
   disk_gi   = 128
   # …credentials…
 
-  devices   = ["rtx5090"]
+  devices   = ["station-usb"]
+  gpu       = livellm_gpu_rental.studio.id
   time_zone = "Europe/Moscow"
 }
 ```
 
 A device the platform can't give is refused at apply in its words: one
-another machine has ("NVIDIA RTX 5090 is in use by another machine (1 in the
-cluster)."), one not offered to the workspace, or an id the cluster doesn't
+another machine has ("The station's USB ports is in use by another machine (1
+in the cluster)."), one not offered to the workspace, or an id the cluster doesn't
 have.
 
 `time_zone` (an IANA name) is the machine's zone when it is made; left out,
@@ -267,11 +270,13 @@ Ports published together, on the server's address (the host in `ssh`):
 `port_groups`. A group keeps its ports' numbers inside the machine and
 publishes each at its number plus the group's `offset`, which the platform
 picks when the group is first saved and keeps for its life, so the gaps
-between them stay: Moonlight works its ports out from one, so add the machine
-in Moonlight as `<host>:<47989 + offset>`. A mirrored group is `count` numbers
-the platform picks, the same inside and out (FTP's passive range): read them
-from its `ports`. A group is open to any address unless its `allow_cidrs`
-names some:
+between them stay. A mirrored group is `count` numbers the platform picks, the
+same inside and out (FTP's passive range): read them from its `ports`. A
+game-streaming server (Moonlight with Sunshine or Apollo) takes a mirrored
+group of 27, TCP and UDP: it tells Moonlight its own port numbers when a
+stream starts, so they must match outside. Set the server's base port to the
+group's first number plus 5, and add the machine in Moonlight at that port. A
+group is open to any address unless its `allow_cidrs` names some:
 
 ```terraform
 resource "livellm_vm" "studio" {
@@ -279,21 +284,15 @@ resource "livellm_vm" "studio" {
   # …
 
   port_groups = [
-    {
-      name        = "moonlight"
-      allow_cidrs = ["203.0.113.0/24"]
-      ports = [
-        { port = 47984 }, { port = 47989 }, { port = 48010, tcp = true, udp = true },
-        { port = 47998, udp = true }, { port = 47999, udp = true }, { port = 48000, udp = true },
-      ]
-    },
+    { name = "moonlight", mirrored = true, count = 27, tcp = true, udp = true, allow_cidrs = ["203.0.113.0/24"] },
     { name = "ftp", mirrored = true, count = 10 },
   ]
 }
 
 output "moonlight" {
-  # The address to add in Moonlight.
-  value = "${split(":", livellm_vm.studio.ssh)[0]}:${47989 + livellm_vm.studio.port_groups[0].offset}"
+  # The address to add in Moonlight (the streaming server's base port is the
+  # group's first number plus 5).
+  value = "${split(":", livellm_vm.studio.ssh)[0]}:${livellm_vm.studio.port_groups[0].ports[0].port + 5}"
 }
 
 output "ftp_passive_ports" {
@@ -415,7 +414,7 @@ address left, and a private address where the platform offers none.
 - `dedicated_cores` (Boolean) Whole cores of its server for this machine alone, instead of shared (the default). On servers whose cores have 2 threads, dedicated cores come in pairs (`cpus` = 2, 4, 6…), and the platform refuses another count at apply. On servers whose cores run at different clock speeds, they are all of one speed. A dedicated core counts as 2 of the plan's cores. Left out, the machine keeps what it has (`false` on a new machine); `false` makes them shared. A change reaches a running machine at its next restart. See [the example](#example-usage) for the refusals.
 - `core_speed` (Number) With `dedicated_cores`, where the servers' cores run at different clock speeds: the clock in MHz of the cores to get (`5700` for 5.7 GHz), one of the servers' speeds (the [`livellm_machine_cores`](../data-sources/machine_cores.md) data source lists them). `0` (the default): any cores of one speed. Left out, the machine keeps what it has. A speed above `0` is refused at plan time on shared cores.
 - `mixed_speeds` (Boolean) With `dedicated_cores`: keep this many cores although no single clock speed has that many free, so they may run at different speeds (the console's Continue with mixed speeds). Left out, the machine keeps what it has (`false` on a new machine); `false` asks for cores of one speed again. Refused at plan time on shared cores.
-- `devices` (List of String, at most 8) The cluster's devices this machine has, by id: a GPU, a USB controller (the [`livellm_machine_devices`](../data-sources/machine_devices.md) data source lists them). Each is passed through to the machine, which then stays on the server that has it; a device is one machine's at a time. A change reaches a running machine at its next restart. Left out, the machine keeps what it has (none on a new machine); `[]` removes them.
+- `devices` (List of String, at most 8) The cluster's USB devices this machine has, by id: a controller or one device (the [`livellm_machine_devices`](../data-sources/machine_devices.md) data source lists them). Each is passed through to the machine, which then stays on the server that has it; a device is one machine's at a time. A change reaches a running machine at its next restart. Left out, the machine keeps what it has (none on a new machine); `[]` removes them. A GPU is never a device: it is `gpu`.
 - `gpu` (String) A GPU rental of the workspace this machine uses: [`livellm_gpu_rental`](gpu_rental.md)'s `id` (`g-…`), one for machines (`use = "machine"`). The machine then runs on that GPU's server; one machine runs on a rental at a time, and a start waits until every GPU of it is ready. A change reaches a running machine at its next restart. Left out, the machine keeps what it has (none on a new machine); `""` takes the GPU off. The platform refuses a rental for apps, an unknown one, or a placement that names another server or region, in its own words.
 - `time_zone` (String) The machine's time zone when it is made, an IANA name such as `Europe/Moscow`. Left out: the cluster's zone, else UTC. After that the zone is the machine's own to change on the machine itself: another value on an existing machine is refused at plan time.
 - `port_groups` (List of Object, at most 8) Ports published together on the server's address (the host in `ssh`); see [the example](#example-usage). Left out, the machine keeps the groups it has (none on a new machine); `[]` removes them.

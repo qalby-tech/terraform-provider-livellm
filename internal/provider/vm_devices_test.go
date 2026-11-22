@@ -76,7 +76,7 @@ func TestKeepWhenLeftOut(t *testing.T) {
 	if got := lrun(noState, types.ListNull(types.StringType), types.ListNull(types.StringType)); got.IsNull() || got.IsUnknown() || len(got.Elements()) != 0 {
 		t.Errorf("list create, left out: %v (want [])", got)
 	}
-	held := stringList([]string{"rtx5090"})
+	held := stringList([]string{"usb-2"})
 	if got := lrun(state, types.ListNull(types.StringType), held); !got.Equal(held) {
 		t.Errorf("list update, left out: %v", got)
 	}
@@ -92,7 +92,7 @@ func TestVMDevicesSpec(t *testing.T) {
 		{"left out", types.ListNull(types.StringType), nil},
 		{"not known", types.ListUnknown(types.StringType), nil},
 		{"removed", stringList(nil), []string{}},
-		{"written", stringList([]string{"rtx5090", "station-usb"}), []string{"rtx5090", "station-usb"}},
+		{"written", stringList([]string{"usb-2", "station-usb"}), []string{"usb-2", "station-usb"}},
 	} {
 		spec := map[string]any{}
 		vmDevicesSpec(c.cfg, spec)
@@ -122,8 +122,8 @@ func TestReadVMDevicesAndTimeZone(t *testing.T) {
 	if got := readVMDevices(map[string]any{}); got.IsNull() || len(got.Elements()) != 0 {
 		t.Errorf("none: %v", got)
 	}
-	sp := map[string]any{"devices": []any{"rtx5090"}, "hostDevices": []any{"nvidia.com/RTX5090"}, "timeZone": "Europe/Moscow"}
-	if got := listStrings(readVMDevices(sp)); len(got) != 1 || got[0] != "rtx5090" {
+	sp := map[string]any{"devices": []any{"usb-2"}, "hostDevices": []any{"station.local/USB_2"}, "timeZone": "Europe/Moscow"}
+	if got := listStrings(readVMDevices(sp)); len(got) != 1 || got[0] != "usb-2" {
 		t.Errorf("devices: %v", got)
 	}
 	if got := readVMTimeZone(sp); got.ValueString() != "Europe/Moscow" {
@@ -172,7 +172,7 @@ func TestVMSpecSendsNothingThePlatformOwns(t *testing.T) {
 		DedicatedCores: types.BoolValue(true), CoreSpeed: types.Int64Value(5700), MixedSpeeds: types.BoolValue(false),
 		TimeZone: types.StringValue("Europe/Moscow"), Username: types.StringValue("dev"),
 	}
-	wr := vmWrite{password: "S3cure-Pass!", devices: stringList([]string{"rtx5090"}), portGroups: portGroupList(nil)}
+	wr := vmWrite{password: "S3cure-Pass!", devices: stringList([]string{"usb-2"}), portGroups: portGroupList(nil)}
 	spec := vmSpec(ctx, m, wr)
 	for _, k := range []string{"machineType", "virtio", "virtioMove", "virtioMoveAt", "installed", "hostDevices", "hideHypervisor", "pin"} {
 		if _, sent := spec[k]; sent {
@@ -259,21 +259,21 @@ func TestVMModifyPlanTimeZone(t *testing.T) {
 func TestSettleVMDevicesAndTimeZone(t *testing.T) {
 	m := vmResourceModel{Name: types.StringValue("box"), Devices: types.ListUnknown(types.StringType), TimeZone: types.StringUnknown()}
 	var diags diag.Diagnostics
-	settleVMDevices(&m, map[string]any{"devices": []any{"rtx5090"}}, false, &diags)
+	settleVMDevices(&m, map[string]any{"devices": []any{"usb-2"}}, false, &diags)
 	settleVMTimeZone(&m, map[string]any{"timeZone": "UTC"}, &diags)
 	if got := listStrings(m.Devices); len(got) != 1 || m.TimeZone.ValueString() != "UTC" || diags.WarningsCount() != 0 {
 		t.Errorf("unknown: %v %v %v", got, m.TimeZone, diags)
 	}
-	m.Devices = stringList([]string{"rtx5090"})
+	m.Devices = stringList([]string{"usb-2"})
 	settleVMDevices(&m, map[string]any{}, true, &diags)
-	if diags.WarningsCount() != 1 || !strings.Contains(diags.Warnings()[0].Detail(), "no devices, not rtx5090") {
+	if diags.WarningsCount() != 1 || !strings.Contains(diags.Warnings()[0].Detail(), "no devices, not usb-2") {
 		t.Errorf("dropped: %v", diags)
 	}
 	if got := listStrings(m.Devices); len(got) != 1 {
 		t.Errorf("state must keep the plan: %v", got)
 	}
 	diags = nil
-	settleVMDevices(&m, map[string]any{"devices": []any{"rtx5090"}}, true, &diags)
+	settleVMDevices(&m, map[string]any{"devices": []any{"usb-2"}}, true, &diags)
 	settleVMDevices(&m, map[string]any{}, false, &diags) // not sent: the platform's own business
 	m.TimeZone = types.StringValue("Europe/Moscow")
 	settleVMTimeZone(&m, map[string]any{}, &diags)
@@ -322,7 +322,7 @@ func TestMachineDevicesDataSource(t *testing.T) {
 	if !found {
 		t.Fatal("livellm_machine_devices is not among the provider's data sources")
 	}
-	resp := readMachineDevices(t, 200, `{"devices":[{"id":"rtx5090","label":"NVIDIA RTX 5090","kind":"gpu","total":1,"free":0,"here":["workstation"]}]}`)
+	resp := readMachineDevices(t, 200, `{"devices":[{"id":"usb-2","label":"NVIDIA RTX 5090","kind":"gpu","total":1,"free":0,"here":["workstation"]}]}`)
 	if resp.Diagnostics.HasError() {
 		t.Fatal(resp.Diagnostics)
 	}
@@ -332,7 +332,7 @@ func TestMachineDevicesDataSource(t *testing.T) {
 		t.Fatalf("devices: %v", m.Devices)
 	}
 	got := m.Devices.Elements()[0].(types.Object).Attributes()
-	want := map[string]attr.Value{"id": types.StringValue("rtx5090"), "label": types.StringValue("NVIDIA RTX 5090"),
+	want := map[string]attr.Value{"id": types.StringValue("usb-2"), "label": types.StringValue("NVIDIA RTX 5090"),
 		"kind": types.StringValue("gpu"), "total": types.Int64Value(1), "free": types.Int64Value(0),
 		"machines": stringList([]string{"workstation"})}
 	for k, v := range want {

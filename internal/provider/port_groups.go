@@ -19,7 +19,7 @@ import (
 // A machine's port groups: ports published together on the server's address.
 // A group keeps its ports' own numbers inside the machine and publishes each
 // at its number plus one offset the platform picks, so the gaps between them
-// stay (Moonlight works its ports out from one); a mirrored group's numbers
+// stay; a mirrored group's numbers
 // are the same inside and out, picked by the platform (count of them: FTP's
 // passive range). The offset, and a mirrored group's ports, are the
 // platform's: a group already there keeps them for its life, a new one gets
@@ -111,9 +111,9 @@ func portGroupsAttribute() schema.ListNestedAttribute {
 		Computed: true,
 		Description: "Ports published together on the server's address (the host in ssh), at most 8 groups. A group " +
 			"keeps its ports' own numbers inside the machine and publishes each at its number plus the group's " +
-			"offset, which the platform picks, so the gaps between them stay (Moonlight works its ports out from " +
-			"one). A mirrored group's numbers are the same inside and out, count of them picked by the platform " +
-			"(FTP's passive range). Open to any address unless the group's allow_cidrs names some. Left out, the " +
+			"offset, which the platform picks, so the gaps between them stay. A mirrored group's numbers are the " +
+			"same inside and out, count of them picked by the platform (FTP's passive range, or a game-streaming " +
+			"server such as Sunshine, which tells its client its own ports: set its base port inside them). Open to any address unless the group's allow_cidrs names some. Left out, the " +
 			"machine keeps the groups it has; [] removes them. A machine publishes at most 64 ports, SSH and its " +
 			"groups included.",
 		Validators:    []validator.List{listvalidator.SizeAtMost(maxPortGroups)},

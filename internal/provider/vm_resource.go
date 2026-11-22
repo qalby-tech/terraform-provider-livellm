@@ -139,10 +139,11 @@ func (r *vmResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp 
 				Optional:    true,
 				Computed:    true,
 				ElementType: types.StringType,
-				Description: "The cluster's devices this machine has, by id: a GPU, a USB controller (the " +
+				Description: "The cluster's USB devices this machine has, by id: a controller or one device (the " +
 					"livellm_machine_devices data source lists them). Each is passed through to the machine, which then " +
 					"stays on the server that has it; a device is one machine's at a time. A change reaches a running " +
-					"machine at its next restart. Left out, the machine keeps what it has; [] removes them.",
+					"machine at its next restart. Left out, the machine keeps what it has; [] removes them. A GPU is " +
+					"never a device: it is gpu.",
 				PlanModifiers: []planmodifier.List{keepWhenLeftOut{}},
 			},
 			"gpu": gpuRefAttribute("machine"),

@@ -12,16 +12,16 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
-// A machine's devices and its time zone. Devices are the cluster's (a GPU, a
-// USB controller), named by id: the platform keeps a machine's devices when a
+// A machine's devices and its time zone. Devices are the cluster's USB
+// devices (a controller, one device), named by id: the platform keeps a machine's devices when a
 // save leaves them out and removes them with an empty list, so they are sent
 // only when the configuration writes them. The time zone is the machine's
 // when it is made, then the machine's own to change: the platform doesn't
 // keep it over a save that leaves it out, so every save sends the one state
 // holds, and a change on an existing machine is refused at plan time (a
 // replacement would delete the disk for a setting that does nothing there).
-// What the platform resolves a device into (what is passed through, the
-// hypervisor hidden for a GPU) is its own and never read or sent.
+// What the platform resolves a device into (what is passed through) is its
+// own and never read or sent.
 
 // keepWhenLeftOut plans an attribute the configuration leaves out as what the
 // resource already has, and on a create as nothing (an empty list, or null):
