@@ -54,8 +54,8 @@ func withPublicAddress(attrs map[string]schema.Attribute) {
 		Description: "Public address: SSH, the tcp/udp ports and the port groups answer from outside, for allow_cidrs " +
 			"(on a desktop, Remote Desktop too when true). Left out of a create: the workspace's default. Left out " +
 			"later: the machine keeps what it has. false is refused where the workspace has no public switch " +
-			"(public_switch_off). Turning it on gives shifted port groups new offsets; with allow_cidrs empty or " +
-			"left out it opens to 0.0.0.0/0. Changed in place.",
+			"(public_switch_off). Turning it on gives shifted port groups new offsets; with allow_cidrs left out " +
+			"and none on the machine it opens to 0.0.0.0/0. Changed in place.",
 		PlanModifiers: []planmodifier.Bool{keepKnownBool{}},
 	}
 	attrs["public_address"] = schema.StringAttribute{

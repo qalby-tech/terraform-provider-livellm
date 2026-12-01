@@ -11,10 +11,10 @@
   Read on import.
 - **`livellm_vm.allow_cidrs` left out keeps the machine's list.** It used to
   clear it on the next save; `[]` clears it now. A turn-on with the list left
-  out or empty stores `0.0.0.0/0`, read back after the apply;
+  out and none on the machine stores `0.0.0.0/0`, read back after the apply;
   `allow_cidrs = []` with a turn-on is refused at plan time.
-- A turn-on plans `ssh`, `endpoints` and shifted port groups' `offset` as
-  known after apply: the platform places them again.
+- A turn-on plans shifted port groups' `offset` as known after apply: the
+  platform places them again.
 
 ## 0.25.0
 

@@ -211,7 +211,8 @@ func (r *vmResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp 
 				ElementType: types.StringType,
 				Description: "Source addresses (CIDRs) outside the workspace allowed to reach SSH and any raw ports while public " +
 					"is on: [] for none, \"0.0.0.0/0\" for anyone. Left out, the machine keeps what it has (none on a new " +
-					"one); turning public on with none stores \"0.0.0.0/0\". Who reaches the machine from inside the " +
+					"one); turning public on with it left out and none on the machine stores \"0.0.0.0/0\"; [] with a " +
+					"turn-on is refused. Who reaches the machine from inside the " +
 					"workspace is reachable_from.",
 			},
 			"ready": schema.BoolAttribute{Computed: true, Description: "Whether the VM is up (false while stopped)."},
