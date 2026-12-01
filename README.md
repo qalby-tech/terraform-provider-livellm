@@ -67,7 +67,8 @@ Manage the core of a workspace as code today:
 | `livellm_gpu_rental` | A GPU, or a cluster of GPUs on one server, rented by the hour or booked for later, for a machine or shared by apps |
 
 Data sources: `livellm_workspace`, `livellm_vm`, `livellm_vms`, `livellm_hosts`,
-`livellm_machine_cores`, `livellm_machine_devices`, `livellm_gpu_models`, `livellm_gpus`.
+`livellm_machine_cores`, `livellm_machine_devices`, `livellm_gpu_models`, `livellm_gpus`,
+`livellm_gpu_driver`, `livellm_screen_server`, `livellm_node_ports`.
 
 Every resource can say where it runs (`placement_strategy`, `placement_region`,
 `placement_host`): left out, LiveLLM picks the host; a region runs it on any of

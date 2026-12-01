@@ -1,7 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.25.0
 
+- **Static port groups.** A mirrored group in `livellm_vm`'s `port_groups`
+  takes its exact numbers: `ports` and no `count` (Allocation: Static), or
+  `count` and no `ports` as before (Dynamic). Each number inside the
+  cluster's port range and free, else the apply fails in the API's words
+  (`group_ports_outside_range`, `group_ports_taken`). The group's `tcp` and
+  `udp` are its ports'. Kept in the order written; the same numbers plan no
+  change, `count` reads back as their number. `count` and `ports` together,
+  `tcp` or `udp` on a mirrored group's port, and a number twice are refused
+  at plan time.
+- **`data.livellm_node_ports`**: the port range (`from`, `to`) and the
+  numbers this workspace holds in it (`in_use`: `port`, `resource`, `group`).
+- **`data.livellm_screen_server`** reads a Windows machine's screen server
+  (`state`: working, installing, failed, none, unsupported; `detail`; `log`);
+  a stopped or unreachable machine reads as `machine-stopped` or
+  `machine-unreachable`. Nothing installs it.
+- These need LiveLLM API 0.103.7 or newer.
 - `devices` and `livellm_machine_devices` are USB only (a controller or one
   device): a machine's GPU is `gpu`. The API refuses a GPU named in
   `devices` (`gpu_not_a_device`).
