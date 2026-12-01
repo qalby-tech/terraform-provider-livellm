@@ -53,6 +53,8 @@ output "api_url" {
 - `private_network` (Boolean) Whether the VM has a private address: a fixed address of its own on a second network card, in a network only the workspace's machines share.
 - `private_address` (String) The VM's private address, such as `172.16.0.12`. Null on a VM without one.
 - `private_mac` (String) The MAC of the VM's private card, for Windows and setups by hand. Null on a VM without a private address.
+- `public` (Boolean) Whether the VM has a public address: SSH, its tcp/udp ports and its port groups answer from outside, for its allow list. `true` on a platform without the public switch (API below 0.97).
+- `public_address` (String) The VM's own public address, where the cluster gives each machine one. Null on a shared address (the host in `ssh`) and while `public` is `false`.
 - `endpoints` (List of Object) Every exposed port:
   - `name` (String) Port name.
   - `url` (String) Public HTTPS URL — HTTP ports.

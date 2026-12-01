@@ -26,6 +26,10 @@ output "all_ready" {
 output "private_addresses" {
   value = { for vm in data.livellm_vms.all.vms : vm.id => vm.private_address if vm.private_network }
 }
+
+output "public_addresses" {
+  value = { for vm in data.livellm_vms.all.vms : vm.id => vm.public_address if vm.public_address != null }
+}
 ```
 
 ## Schema
@@ -45,4 +49,6 @@ output "private_addresses" {
   - `private_network` (Boolean) Whether the VM has a private address.
   - `private_address` (String) The VM's private address, such as `172.16.0.12`; null on a VM without one.
   - `private_mac` (String) The MAC of the VM's private card; null on a VM without a private address.
+  - `public` (Boolean) Whether the VM has a public address; `true` on a platform without the public switch (API below 0.97).
+  - `public_address` (String) The VM's own public address; null on a shared address and while `public` is `false`.
   - `endpoints` (List of Object) Every exposed port (`name`, `url`, `addr`, `tcp`, `udp`).

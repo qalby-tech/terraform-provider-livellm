@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.27.0
+
+- **`data.livellm_vm` and `data.livellm_vms`: `public` and
+  `public_address`**, read as `livellm_vm` reads them: `public` is `true` on
+  a platform without the switch (API below 0.97); `public_address` is null on
+  a shared address and while off.
+- **`livellm_vm`: `allow_cidrs = []` with `public` not known until apply**
+  (a variable known only at apply) on a machine that may be off is refused at
+  plan time, as a known turn-on is: the apply could store `0.0.0.0/0` against
+  the `[]` written. On a machine that is on, an unknown `public` is no
+  turn-on and `[]` plans.
+- **Public refusals by code**: `public_switch_off`,
+  `public_address_none_left`, `public_address_cap` and `public_ports_taken`
+  read in the API's words with what to do next.
+
 ## 0.26.0
 
 - **`livellm_vm.public`**: the machine's public address on or off, in place.
