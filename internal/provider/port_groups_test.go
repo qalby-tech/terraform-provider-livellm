@@ -193,7 +193,9 @@ func TestPortGroupErrors(t *testing.T) {
 		t.Errorf("fine: %v", errs)
 	}
 	noCount := group("a")
-	noCount.Mirrored, noCount.Ports = types.BoolValue(true), ports(gport(1, false))
+	noCount.Mirrored = types.BoolValue(true)
+	both := group("d")
+	both.Mirrored, both.Count, both.Ports = types.BoolValue(true), types.Int64Value(1), ports(gport(30001, false))
 	noPorts := group("b")
 	counted := group("c")
 	counted.Count, counted.TCP, counted.Ports = types.Int64Value(2), types.BoolValue(true), ports(gport(22, false), gport(3000, false))
@@ -203,10 +205,10 @@ func TestPortGroupErrors(t *testing.T) {
 	nameless.Name = types.StringNull()
 	nameless.Ports = ports(gport(4000, false))
 	var got []string
-	for _, e := range portGroupErrors(ctx, portGroupList([]portGroupModel{moon, noCount, noPorts, counted, twice, nameless})) {
+	for _, e := range portGroupErrors(ctx, portGroupList([]portGroupModel{moon, noCount, both, noPorts, counted, twice, nameless})) {
 		got = append(got, e[0])
 	}
-	for _, want := range []string{"A mirrored group needs count", "A mirrored group's ports are the platform's", "A group needs its ports",
+	for _, want := range []string{"A mirrored group needs count or ports", "count and ports together", "A group needs its ports",
 		"count is for a mirrored group", "tcp and udp on a group are for a mirrored group", "A port in two places", "A port group named twice",
 		"A port group needs a name"} {
 		if !strings.Contains(strings.Join(got, "|"), want) {

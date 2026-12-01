@@ -924,7 +924,7 @@ func (r *vmResource) Read(ctx context.Context, req resource.ReadRequest, resp *r
 	state.GPU = readGPURef(state.GPU, sp)
 	state.TimeZone = refreshVMTimeZone(state.TimeZone, sp)
 	refreshVMPrivate(&state, sp)
-	state.PortGroups = readPortGroups(sp)
+	state.PortGroups = alignPortGroups(ctx, readPortGroups(sp), state.PortGroups)
 	if raw, ok := sp["allowCIDRs"].([]any); ok {
 		vals := make([]attr.Value, 0, len(raw))
 		for _, c := range raw {

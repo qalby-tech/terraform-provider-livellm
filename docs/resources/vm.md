@@ -270,8 +270,17 @@ Ports published together, on the server's address (the host in `ssh`):
 `port_groups`. A group keeps its ports' numbers inside the machine and
 publishes each at its number plus the group's `offset`, which the platform
 picks when the group is first saved and keeps for its life, so the gaps
-between them stay. A mirrored group is `count` numbers the platform picks, the
-same inside and out (FTP's passive range): read them from its `ports`. A
+between them stay. A mirrored group's numbers are the same inside and out,
+Dynamic or Static. Dynamic: `count` numbers in a row the platform picks (FTP's
+passive range); read them from its `ports`. Static: the exact numbers in
+`ports` and no `count`, each inside the cluster's port range and free
+([`livellm_node_ports`](../data-sources/node_ports.md) reads the range and the
+workspace's numbers in it); the platform refuses a number outside the range
+(`group_ports_outside_range`) or held by something else (`group_ports_taken`)
+at apply. A Static group's protocols are the group's `tcp` and `udp`, for all
+its ports. Its numbers are kept in the order written (the platform keeps them
+sorted; the same numbers plan no change), and `count` reads back as their
+number. A
 game-streaming server (Moonlight with Sunshine or Apollo) takes a mirrored
 group of 27, TCP and UDP: it tells Moonlight its own port numbers when a
 stream starts, so they must match outside. Set the server's base port to the
@@ -286,6 +295,7 @@ resource "livellm_vm" "studio" {
   port_groups = [
     { name = "moonlight", mirrored = true, count = 27, tcp = true, udp = true, allow_cidrs = ["203.0.113.0/24"] },
     { name = "ftp", mirrored = true, count = 10 },
+    { name = "game", mirrored = true, udp = true, ports = [{ port = 30500 }, { port = 30501 }] },
   ]
 }
 
@@ -419,11 +429,11 @@ address left, and a private address where the platform offers none.
 - `time_zone` (String) The machine's time zone when it is made, an IANA name such as `Europe/Moscow`. Left out: the cluster's zone, else UTC. After that the zone is the machine's own to change on the machine itself: another value on an existing machine is refused at plan time.
 - `port_groups` (List of Object, at most 8) Ports published together on the server's address (the host in `ssh`); see [the example](#example-usage). Left out, the machine keeps the groups it has (none on a new machine); `[]` removes them.
   - `name` (String, Required in a group) Lowercase letters, digits and hyphens, at most 15, unique on the machine.
-  - `mirrored` (Boolean) Published at the same numbers as inside, which the platform picks: set `count` and leave `ports` out. Defaults to `false`.
-  - `count` (Number) A mirrored group's size, `1`..`64`.
-  - `tcp`, `udp` (Boolean) A mirrored group's protocols (neither: TCP).
+  - `mirrored` (Boolean) Published at the same numbers as inside. Allocation: Dynamic (`count`; the platform picks the numbers) or Static (`ports`; the exact numbers). `count` and `ports` together are refused at plan time. Defaults to `false`.
+  - `count` (Number) A Dynamic group's size, `1`..`64`. A Static group's reads back as the number of its ports.
+  - `tcp`, `udp` (Boolean) A mirrored group's protocols, for all its ports (neither: TCP).
   - `allow_cidrs` (List of String) Who may connect; left out or empty: any address.
-  - `ports` (List of Object, at most 64) The group's numbers inside the machine, each `port` (Number, Required in a port) with `tcp` and `udp` (Boolean; neither: TCP). A mirrored group's are the platform's: read them here.
+  - `ports` (List of Object, at most 64) The group's numbers inside the machine, each once, each `port` (Number, Required in a port) with `tcp` and `udp` (Boolean; neither: TCP). A Static group's exact numbers, with no `tcp` or `udp` on a port (its ports take the group's); a Dynamic group's are the platform's: read them here. Kept in the order written.
   - `offset` (Number, Read-only) Each port is published at its number plus `offset`, which the platform picks when the group is first saved and keeps for its life (`0` for a mirrored group).
 - `ssh_keys` (List of String) SSH public keys for this machine alone, one `.pub` line each. They are installed for `username` next to the workspace's own keys (set on the console's Keys page), and a change reaches a running machine within a minute or two. On Windows they open SSH, with PowerShell as its shell. Leave it out to keep whatever the machine has. The platform keeps a machine's last keys, so replace a key rather than emptying the list — an empty list is refused at plan time.
 - `stopped` (Boolean) Halt the VM without destroying it — the disk is kept and billing drops to disk-only.
