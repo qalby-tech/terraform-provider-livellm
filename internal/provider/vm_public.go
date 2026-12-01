@@ -26,6 +26,12 @@ import (
 // reads them back. ssh, url and endpoints carry no plan modifier and are
 // unknown on any change already.
 
+// The refusal of allow_cidrs = [] on a plan that turns, or may turn, public on.
+const (
+	emptyAllowSummary = "An empty allow list opens to anyone"
+	emptyAllowNext    = "Write [\"0.0.0.0/0\"], name the addresses to let in, or leave allow_cidrs out."
+)
+
 // openToAll is the allow list the platform stores on a turn-on with none.
 var openToAll = []string{"0.0.0.0/0"}
 
@@ -97,13 +103,21 @@ func publicTurn(create bool, cfgPublic, planPublic, statePublic types.Bool) type
 // planAllowCIDRs is allow_cidrs planned: as written; left out, what the
 // machine has (null on a create), unknown when a turn-on may open an empty
 // list. err is set for an explicit [] on a turn-on, which the platform stores
-// as 0.0.0.0/0.
-func planAllowCIDRs(create bool, cfg, state types.List, turn types.Bool) (types.List, *[2]string) {
+// as 0.0.0.0/0, and for one on a plan whose public is written (or not known
+// yet) and may turn on at apply: the configuration fixes the list at [], so
+// a turn-on would read back another value than the one planned.
+func planAllowCIDRs(create bool, cfg, state types.List, cfgPublic, turn types.Bool) (types.List, *[2]string) {
 	if !cfg.IsNull() {
-		if known(cfg) && len(cfg.Elements()) == 0 && turn.ValueBool() {
-			return cfg, &[2]string{"An empty allow list opens to anyone",
-				"Turning public on with allow_cidrs = [] stores [\"0.0.0.0/0\"]. Write [\"0.0.0.0/0\"], name the " +
-					"addresses to let in, or leave allow_cidrs out."}
+		if known(cfg) && len(cfg.Elements()) == 0 {
+			if turn.ValueBool() {
+				return cfg, &[2]string{emptyAllowSummary,
+					"Turning public on with allow_cidrs = [] stores [\"0.0.0.0/0\"]. " + emptyAllowNext}
+			}
+			if turn.IsUnknown() && !cfgPublic.IsNull() {
+				return cfg, &[2]string{emptyAllowSummary,
+					"allow_cidrs = [] with public unknown: the apply may turn public on, which stores " +
+						"[\"0.0.0.0/0\"]. " + emptyAllowNext}
+			}
 		}
 		return cfg, nil
 	}
@@ -171,7 +185,7 @@ func planVMPublic(ctx context.Context, req resource.ModifyPlanRequest, resp *res
 		return
 	}
 	turn := publicTurn(create, cfgPublic, planPublic, statePublic)
-	allow, refused := planAllowCIDRs(create, cfgAllow, stateAllow, turn)
+	allow, refused := planAllowCIDRs(create, cfgAllow, stateAllow, cfgPublic, turn)
 	if refused != nil && (create || !replacing(ctx, req)) {
 		resp.Diagnostics.AddAttributeError(path.Root("allow_cidrs"), refused[0], refused[1])
 		return
@@ -260,4 +274,20 @@ func settleVMPublic(m *vmResourceModel, sp map[string]any, sent bool, diags *dia
 	if m.AllowCIDRs.IsUnknown() {
 		m.AllowCIDRs = readAllowCIDRs(types.ListNull(types.StringType), sp)
 	}
+}
+
+// publicRefusals are the platform's refusals of the public switch (409), by
+// its code: what the diagnostic is called and what to do next.
+var publicRefusals = map[string]struct{ summary, next string }{
+	"public_switch_off": {"Public can't be turned off here",
+		"The workspace has no public switch: every machine is public. Leave public out or set public = true, then " +
+			"apply again."},
+	"public_address_none_left": {"No public address left",
+		"Every public address is in use and nothing was changed. Keep public = false and apply again later."},
+	"public_address_cap": {"Public address limit reached",
+		"The account holds every public address it may. Set public = false on another machine first, or keep this " +
+			"one off."},
+	"public_ports_taken": {"Port group's ports taken",
+		"A mirrored port group's numbers were taken while public was off. Give it other ports, or set mirrored = " +
+			"false, then apply again."},
 }

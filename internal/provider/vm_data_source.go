@@ -61,6 +61,8 @@ func (d *vmDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, res
 			"private_network":   schema.BoolAttribute{Computed: true, Description: privateNetworkReadDescription},
 			"private_address":   schema.StringAttribute{Computed: true, Description: privateAddressReadDescription},
 			"private_mac":       schema.StringAttribute{Computed: true, Description: privateMacReadDescription},
+			"public":            schema.BoolAttribute{Computed: true, Description: publicReadDescription},
+			"public_address":    schema.StringAttribute{Computed: true, Description: publicAddressReadDescription},
 			"endpoints": schema.ListNestedAttribute{
 				Computed:    true,
 				Description: "Every exposed port. HTTP ports carry url; raw TCP/UDP ports carry addr (host:port) instead.",
@@ -103,6 +105,8 @@ type vmModel struct {
 	PrivateNetwork   types.Bool   `tfsdk:"private_network"`
 	PrivateAddress   types.String `tfsdk:"private_address"`
 	PrivateMac       types.String `tfsdk:"private_mac"`
+	Public           types.Bool   `tfsdk:"public"`
+	PublicAddress    types.String `tfsdk:"public_address"`
 	Endpoints        types.List   `tfsdk:"endpoints"`
 }
 
@@ -112,6 +116,14 @@ const (
 		"network card, in a network only the workspace's machines share."
 	privateAddressReadDescription = "The VM's private address, such as 172.16.0.12. Null on a VM without one."
 	privateMacReadDescription     = "The MAC of the VM's private card, for Windows and setups by hand. Null on a VM without a private address."
+)
+
+// What the data sources say about a machine's public address.
+const (
+	publicReadDescription = "Whether the VM has a public address: SSH, its tcp/udp ports and its port groups answer " +
+		"from outside, for its allow list. True on a platform without the public switch (API below 0.97)."
+	publicAddressReadDescription = "The VM's own public address, where the cluster gives each machine one. Null on a " +
+		"shared address (the host in ssh) and while public is false."
 )
 
 type endpointModel struct {

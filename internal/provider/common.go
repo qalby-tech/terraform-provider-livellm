@@ -17,7 +17,8 @@ import (
 )
 
 // apiDiag turns a client error into an actionable diagnostic. These cases
-// have dedicated wording: a machine's cores, or any resource's room, refused
+// have dedicated wording: a machine's private or public address refused by
+// its code (privateRefusals, publicRefusals); a machine's cores, or any resource's room, refused
 // by its code (coresRefusals: too few cores at the speed asked for, no single
 // speed with the cores, a speed no server has, no server with room); a
 // billing refusal
@@ -38,6 +39,10 @@ func apiDiag(diags *diag.Diagnostics, summary string, err error) {
 	}
 	if errors.As(err, &apiErr) && (apiErr.Status == 409 || apiErr.Status == 422) {
 		if r, ok := privateRefusals[apiErr.Code()]; ok {
+			diags.AddError(r.summary, fmt.Sprintf("%s: %s\n\n%s", summary, apiErr.Message(), r.next))
+			return
+		}
+		if r, ok := publicRefusals[apiErr.Code()]; ok {
 			diags.AddError(r.summary, fmt.Sprintf("%s: %s\n\n%s", summary, apiErr.Message(), r.next))
 			return
 		}

@@ -54,6 +54,8 @@ func (d *vmsDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, re
 						"private_network":   schema.BoolAttribute{Computed: true, Description: privateNetworkReadDescription},
 						"private_address":   schema.StringAttribute{Computed: true, Description: privateAddressReadDescription},
 						"private_mac":       schema.StringAttribute{Computed: true, Description: privateMacReadDescription},
+						"public":            schema.BoolAttribute{Computed: true, Description: publicReadDescription},
+						"public_address":    schema.StringAttribute{Computed: true, Description: publicAddressReadDescription},
 						"endpoints": schema.ListNestedAttribute{
 							Computed:    true,
 							Description: "Every exposed port (url for HTTP, addr for raw TCP/UDP).",
@@ -99,6 +101,8 @@ var vmObjAttrTypes = map[string]attr.Type{
 	"private_network":      types.BoolType,
 	"private_address":      types.StringType,
 	"private_mac":          types.StringType,
+	"public":               types.BoolType,
+	"public_address":       types.StringType,
 	"endpoints":            types.ListType{ElemType: types.ObjectType{AttrTypes: endpointAttrTypes}},
 }
 
@@ -107,7 +111,8 @@ type vmsModel struct {
 }
 
 // machineSettings is every machine's settings block by id, from the
-// workspace's spec: what the status rows don't carry (its private address).
+// workspace's spec: what the status rows don't carry (its private and public
+// addresses).
 func machineSettings(ctx context.Context, c *client.Client) (map[string]map[string]any, error) {
 	ws, err := c.Workloads(ctx)
 	if err != nil {
@@ -145,6 +150,10 @@ func vmModelFrom(ctx context.Context, w client.WorkloadStatus, sp map[string]any
 	diags.Append(d...)
 	speed, mixed := runningCores(&w)
 	private := readVMPrivate(sp)
+	public, publicAddr := types.BoolNull(), types.StringNull()
+	if sp != nil {
+		public, publicAddr = vmPublicRead(sp)
+	}
 	return vmModel{
 		ID:               types.StringValue(w.ID),
 		Type:             types.StringValue(w.Type),
@@ -158,6 +167,8 @@ func vmModelFrom(ctx context.Context, w client.WorkloadStatus, sp map[string]any
 		PrivateNetwork:   private.network,
 		PrivateAddress:   private.address,
 		PrivateMac:       private.mac,
+		Public:           public,
+		PublicAddress:    publicAddr,
 		Endpoints:        epList,
 	}, diags
 }

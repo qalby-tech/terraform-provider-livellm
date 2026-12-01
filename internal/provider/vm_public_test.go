@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
@@ -20,6 +21,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
+
+	"github.com/qalby-tech/terraform-provider-livellm/internal/client"
 )
 
 // public is optional and computed, kept when left out; public_address is
@@ -128,22 +131,32 @@ func TestPlanAllowCIDRs(t *testing.T) {
 		turn       types.Bool
 		want       types.List
 		refused    bool
+		cfgPublic  types.Bool // null unless set
 	}{
-		{"create, left out", true, null, null, off, null, false},
-		{"create, public true, left out", true, null, null, on, unknownL, false},
-		{"create, public not known, left out", true, null, null, unk, unknownL, false},
-		{"create, public true, written", true, some, null, on, some, false},
-		{"create, public true, empty", true, empty, null, on, empty, true},
-		{"create, public false, empty", true, empty, null, off, empty, false},
-		{"save, left out keeps", false, null, some, off, some, false},
-		{"save, left out keeps none", false, null, null, off, null, false},
-		{"save, turn-on, left out, none held", false, null, empty, on, unknownL, false},
-		{"save, turn-on, left out, none ever", false, null, null, on, unknownL, false},
-		{"save, turn-on, left out, held", false, null, some, on, some, false},
-		{"save, turn-on, empty", false, empty, some, on, empty, true},
-		{"save, turn-off keeps", false, null, some, off, some, false},
+		{"create, left out", true, null, null, off, null, false, types.BoolNull()},
+		{"create, public true, left out", true, null, null, on, unknownL, false, types.BoolNull()},
+		{"create, public not known, left out", true, null, null, unk, unknownL, false, unk},
+		{"create, public true, written", true, some, null, on, some, false, types.BoolNull()},
+		{"create, public true, empty", true, empty, null, on, empty, true, on},
+		{"create, public false, empty", true, empty, null, off, empty, false, off},
+		{"save, left out keeps", false, null, some, off, some, false, types.BoolNull()},
+		{"save, left out keeps none", false, null, null, off, null, false, types.BoolNull()},
+		{"save, turn-on, left out, none held", false, null, empty, on, unknownL, false, types.BoolNull()},
+		{"save, turn-on, left out, none ever", false, null, null, on, unknownL, false, types.BoolNull()},
+		{"save, turn-on, left out, held", false, null, some, on, some, false, types.BoolNull()},
+		{"save, turn-on, empty", false, empty, some, on, empty, true, on},
+		{"save, turn-off keeps", false, null, some, off, some, false, types.BoolNull()},
+		// public written but not known until apply: [] may turn on, refused.
+		{"create, public unknown, empty", true, empty, null, unk, empty, true, unk},
+		{"save, public unknown, empty", false, empty, empty, unk, empty, true, unk},
+		{"save, public unknown, written", false, some, some, unk, some, false, unk},
+		{"save, public unknown, left out", false, null, empty, unk, unknownL, false, unk},
+		// public true on a state that never read it: may be a turn-on.
+		{"save, state never read, true, empty", false, empty, empty, unk, empty, true, on},
+		// public left out: nothing sent, no turn-on, [] stands.
+		{"save, state never read, left out, empty", false, empty, empty, unk, empty, false, types.BoolNull()},
 	} {
-		got, refused := planAllowCIDRs(c.create, c.cfg, c.state, c.turn)
+		got, refused := planAllowCIDRs(c.create, c.cfg, c.state, c.cfgPublic, c.turn)
 		if (refused != nil) != c.refused {
 			t.Errorf("%s: refused %v", c.name, refused)
 		}
@@ -923,7 +936,8 @@ func TestVMPublicSwitchOff(t *testing.T) {
 	}
 	resp, _ := d.srv.ApplyResourceChange(d.ctx, &tfprotov6.ApplyResourceChangeRequest{
 		TypeName: "livellm_vm", PriorState: d.dv(d.state), PlannedState: d.dv(planned), Config: d.dv(d.config)})
-	if errs := diagErrors(resp.Diagnostics); len(errs) == 0 || !strings.Contains(diagText(errs), "public_switch_off") {
+	if errs := diagErrors(resp.Diagnostics); len(errs) != 1 || errs[0].Summary != publicRefusals["public_switch_off"].summary ||
+		!strings.Contains(errs[0].Detail, "public_switch_off") {
 		t.Errorf("apply: %s", diagText(resp.Diagnostics))
 	}
 }
@@ -987,5 +1001,142 @@ func TestVMModifyPlanPublicStateNeverRead(t *testing.T) {
 		if !addr.IsUnknown() {
 			t.Errorf("%s: public_address %v", c.name, addr)
 		}
+	}
+}
+
+// allow_cidrs = [] with public known only at apply (a variable) is refused at
+// plan time, as a known turn-on is: the apply could store 0.0.0.0/0 against
+// the [] the configuration fixes. Written or left out, the list plans; on a
+// machine already on, an unknown public is no turn-on and [] plans too.
+func TestVMPublicUnknownExplicitEmptyRefused(t *testing.T) {
+	unk := tftypes.NewValue(tftypes.Bool, tftypes.UnknownValue)
+	d := newTFDriver(t, &publicPlatform{})
+	if _, errs := d.plan(d.configOf(map[string]tftypes.Value{"public": unk, "allow_cidrs": tfList()})); len(errs) != 1 ||
+		errs[0].Summary != emptyAllowSummary || !strings.Contains(errs[0].Detail, "allow_cidrs = [] with public unknown") {
+		t.Errorf("create: %s", diagText(errs))
+	}
+	if _, errs := d.plan(d.configOf(map[string]tftypes.Value{"public": unk, "allow_cidrs": tfList("203.0.113.0/24")})); errs != nil {
+		t.Errorf("create, written: %s", diagText(errs))
+	}
+	if _, errs := d.plan(d.configOf(map[string]tftypes.Value{"public": unk})); errs != nil {
+		t.Errorf("create, left out: %s", diagText(errs))
+	}
+	for _, from := range []bool{false, true} {
+		d := newTFDriver(t, &publicPlatform{})
+		if from {
+			d.run(d.configOf(map[string]tftypes.Value{"public": tfBool(true)}))
+		}
+		d.run(d.configOf(map[string]tftypes.Value{"public": tfBool(from), "allow_cidrs": tfList()}))
+		// From on, an unknown public is on or off, never a turn-on: [] plans.
+		_, errs := d.plan(d.configOf(map[string]tftypes.Value{"public": unk, "allow_cidrs": tfList()}))
+		if from != (errs == nil) || (!from && (len(errs) != 1 || errs[0].Summary != emptyAllowSummary)) {
+			t.Errorf("save from %v: %s", from, diagText(errs))
+		}
+		planned, errs := d.plan(d.configOf(map[string]tftypes.Value{"public": unk}))
+		if errs != nil {
+			t.Fatalf("save from %v, left out: %s", from, diagText(errs))
+		}
+		var m map[string]tftypes.Value
+		_ = planned.As(&m)
+		if m["allow_cidrs"].IsKnown() == !from {
+			t.Errorf("save from %v, left out: allow_cidrs planned %v", from, m["allow_cidrs"])
+		}
+		// The same configuration, once public is known: on refused, off
+		// planned and applied.
+		if _, errs := d.plan(d.configOf(map[string]tftypes.Value{"public": tfBool(true), "allow_cidrs": tfList()})); from == (len(errs) == 1) {
+			t.Errorf("save from %v, known true: %s", from, diagText(errs))
+		}
+		d.run(d.configOf(map[string]tftypes.Value{"public": tfBool(false), "allow_cidrs": tfList()}))
+	}
+}
+
+// The platform's refusals of the switch read in its words, with what to do
+// next, by code.
+func TestPublicRefusals(t *testing.T) {
+	for _, code := range []string{"public_switch_off", "public_address_none_left", "public_address_cap", "public_ports_taken"} {
+		r, ok := publicRefusals[code]
+		if !ok {
+			t.Errorf("%s: no refusal", code)
+			continue
+		}
+		body, _ := json.Marshal(map[string]any{"error": "workload box: the platform's words", "code": code})
+		var diags diag.Diagnostics
+		apiDiag(&diags, "Cannot update VM", &client.APIError{Status: 409, Body: string(body)})
+		errs := diags.Errors()
+		if len(errs) != 1 || errs[0].Summary() != r.summary ||
+			!strings.Contains(errs[0].Detail(), "Cannot update VM: workload box: the platform's words\n\n"+r.next) {
+			t.Errorf("%s: %v", code, errs)
+		}
+	}
+}
+
+// The livellm_vm and livellm_vms data sources read public and public_address
+// from the workspace's settings: an own address, a shared one (null), off,
+// and a platform without the switch (true).
+func TestVMDataSourcesPublic(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name   string
+		vm     map[string]any
+		public bool
+		addr   string // "" for null
+	}{
+		{"own address", map[string]any{"public": true, "publicAddress": "203.0.113.34"}, true, "203.0.113.34"},
+		{"shared", map[string]any{"public": true}, true, ""},
+		{"off", map[string]any{"public": false}, false, ""},
+		{"no switch", map[string]any{"cpus": float64(1)}, true, ""},
+	} {
+		w := client.Workload{ID: "box", Type: "vm-ubuntu", VM: c.vm}
+		cl := coresPlatform(t, w, `{"id":"box","type":"vm-ubuntu","phase":"Running","ready":true}`)
+		wantAddr := types.StringNull()
+		if c.addr != "" {
+			wantAddr = types.StringValue(c.addr)
+		}
+
+		one := NewVMDataSource()
+		one.(datasource.DataSourceWithConfigure).Configure(ctx, datasource.ConfigureRequest{ProviderData: &providerData{Client: cl}},
+			&datasource.ConfigureResponse{})
+		var sr datasource.SchemaResponse
+		one.Schema(ctx, datasource.SchemaRequest{}, &sr)
+		typ := sr.Schema.Type().TerraformType(ctx).(tftypes.Object)
+		vals := map[string]tftypes.Value{}
+		for name, at := range typ.AttributeTypes {
+			vals[name] = tftypes.NewValue(at, nil)
+		}
+		vals["id"] = tftypes.NewValue(tftypes.String, "box")
+		resp := datasource.ReadResponse{State: tfsdk.State{Schema: sr.Schema, Raw: tftypes.NewValue(typ, nil)}}
+		one.Read(ctx, datasource.ReadRequest{Config: tfsdk.Config{Schema: sr.Schema, Raw: tftypes.NewValue(typ, vals)}}, &resp)
+		if resp.Diagnostics.HasError() {
+			t.Fatalf("%s: livellm_vm: %v", c.name, resp.Diagnostics)
+		}
+		var m vmModel
+		resp.State.Get(ctx, &m)
+		if !m.Public.Equal(types.BoolValue(c.public)) || !m.PublicAddress.Equal(wantAddr) {
+			t.Errorf("%s: livellm_vm: %v %v", c.name, m.Public, m.PublicAddress)
+		}
+
+		all := NewVMsDataSource()
+		all.(datasource.DataSourceWithConfigure).Configure(ctx, datasource.ConfigureRequest{ProviderData: &providerData{Client: cl}},
+			&datasource.ConfigureResponse{})
+		var asr datasource.SchemaResponse
+		all.Schema(ctx, datasource.SchemaRequest{}, &asr)
+		aresp := datasource.ReadResponse{State: tfsdk.State{Schema: asr.Schema, Raw: tftypes.NewValue(asr.Schema.Type().TerraformType(ctx), nil)}}
+		all.Read(ctx, datasource.ReadRequest{}, &aresp)
+		if aresp.Diagnostics.HasError() {
+			t.Fatalf("%s: livellm_vms: %v", c.name, aresp.Diagnostics)
+		}
+		var list vmsModel
+		aresp.State.Get(ctx, &list)
+		var rows []vmModel
+		list.VMs.ElementsAs(ctx, &rows, false)
+		if len(rows) != 1 || !rows[0].Public.Equal(types.BoolValue(c.public)) || !rows[0].PublicAddress.Equal(wantAddr) {
+			t.Errorf("%s: livellm_vms: %+v", c.name, rows)
+		}
+	}
+
+	// A machine the settings don't list: neither is known.
+	m, d := vmModelFrom(ctx, client.WorkloadStatus{ID: "box", Type: "vm-ubuntu"}, nil)
+	if d.HasError() || !m.Public.IsNull() || !m.PublicAddress.IsNull() {
+		t.Errorf("unlisted: %v %v", m.Public, m.PublicAddress)
 	}
 }
