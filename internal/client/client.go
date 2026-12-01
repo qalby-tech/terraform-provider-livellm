@@ -501,3 +501,46 @@ func (c *Client) GPUDriver(ctx context.Context, id string) (*GPUDriver, error) {
 	}
 	return &d, nil
 }
+
+// NodePorts is the cluster's port range for port groups and the numbers in it
+// this workspace holds (GET /v1/node-ports).
+type NodePorts struct {
+	From  int            `json:"from"`
+	To    int            `json:"to"`
+	InUse []NodePortUsed `json:"inUse"`
+}
+
+// NodePortUsed is one number the workspace holds: the resource and the port
+// group, when known.
+type NodePortUsed struct {
+	Port     int    `json:"port"`
+	Resource string `json:"resource"`
+	Group    string `json:"group"`
+}
+
+// NodePorts reads the port range and the workspace's numbers in it.
+func (c *Client) NodePorts(ctx context.Context) (*NodePorts, error) {
+	var n NodePorts
+	if err := c.do(ctx, http.MethodGet, "/v1/node-ports", nil, &n); err != nil {
+		return nil, err
+	}
+	return &n, nil
+}
+
+// ScreenServer is a Windows machine's screen server (GET
+// /v1/workloads/{id}/screen-server): working, installing, failed, none or
+// unsupported, a detail and the end of its log.
+type ScreenServer struct {
+	State  string   `json:"state"`
+	Detail string   `json:"detail"`
+	Log    []string `json:"log"`
+}
+
+// ScreenServer reads a running machine's screen server.
+func (c *Client) ScreenServer(ctx context.Context, id string) (*ScreenServer, error) {
+	var s ScreenServer
+	if err := c.do(ctx, http.MethodGet, "/v1/workloads/"+id+"/screen-server", nil, &s); err != nil {
+		return nil, err
+	}
+	return &s, nil
+}

@@ -116,5 +116,7 @@ func (p *livellmProvider) DataSources(_ context.Context) []func() datasource.Dat
 		NewGPUModelsDataSource,
 		NewGPUsDataSource,
 		NewGPUDriverDataSource,
+		NewNodePortsDataSource,
+		NewScreenServerDataSource,
 	}
 }
