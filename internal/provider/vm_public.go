@@ -115,8 +115,8 @@ func planAllowCIDRs(create bool, cfg, state types.List, cfgPublic, turn types.Bo
 			}
 			if turn.IsUnknown() && !cfgPublic.IsNull() {
 				return cfg, &[2]string{emptyAllowSummary,
-					"allow_cidrs = [] with public unknown: the apply may turn public on, which stores " +
-						"[\"0.0.0.0/0\"]. " + emptyAllowNext}
+					"allow_cidrs = [] where public may turn on at apply (public not known until apply, or a " +
+						"state that never read it): turning it on stores [\"0.0.0.0/0\"]. " + emptyAllowNext}
 			}
 		}
 		return cfg, nil

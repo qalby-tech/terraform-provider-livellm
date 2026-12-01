@@ -1012,7 +1012,7 @@ func TestVMPublicUnknownExplicitEmptyRefused(t *testing.T) {
 	unk := tftypes.NewValue(tftypes.Bool, tftypes.UnknownValue)
 	d := newTFDriver(t, &publicPlatform{})
 	if _, errs := d.plan(d.configOf(map[string]tftypes.Value{"public": unk, "allow_cidrs": tfList()})); len(errs) != 1 ||
-		errs[0].Summary != emptyAllowSummary || !strings.Contains(errs[0].Detail, "allow_cidrs = [] with public unknown") {
+		errs[0].Summary != emptyAllowSummary || !strings.Contains(errs[0].Detail, "public may turn on at apply") {
 		t.Errorf("create: %s", diagText(errs))
 	}
 	if _, errs := d.plan(d.configOf(map[string]tftypes.Value{"public": unk, "allow_cidrs": tfList("203.0.113.0/24")})); errs != nil {
@@ -1138,5 +1138,56 @@ func TestVMDataSourcesPublic(t *testing.T) {
 	m, d := vmModelFrom(ctx, client.WorkloadStatus{ID: "box", Type: "vm-ubuntu"}, nil)
 	if d.HasError() || !m.Public.IsNull() || !m.PublicAddress.IsNull() {
 		t.Errorf("unlisted: %v %v", m.Public, m.PublicAddress)
+	}
+}
+
+// Terraform's apply with public known by then: it plans again with the value
+// and wants every value the first plan knew. From on, [] with public unknown
+// resolves to true or false and keeps []; from off, the list left out
+// resolves to a turn-on and reads back 0.0.0.0/0.
+func TestVMPublicUnknownResolved(t *testing.T) {
+	unk := tftypes.NewValue(tftypes.Bool, tftypes.UnknownValue)
+	for _, c := range []struct {
+		name     string
+		from, to bool
+		allow    tftypes.Value // nil: left out
+		want     []string
+	}{
+		{"on, [] to true", true, true, tfList(), nil},
+		{"on, [] to false", true, false, tfList(), nil},
+		{"off, left out to true", false, true, tftypes.Value{}, []string{"0.0.0.0/0"}},
+		{"off, left out to false", false, false, tftypes.Value{}, nil},
+	} {
+		d := newTFDriver(t, &publicPlatform{})
+		if c.from {
+			d.run(d.configOf(map[string]tftypes.Value{"public": tfBool(true)}))
+		}
+		d.run(d.configOf(map[string]tftypes.Value{"public": tfBool(c.from), "allow_cidrs": tfList()}))
+		set := func(public tftypes.Value) map[string]tftypes.Value {
+			m := map[string]tftypes.Value{"public": public}
+			if c.allow.Type() != nil {
+				m["allow_cidrs"] = c.allow
+			}
+			return m
+		}
+		first, errs := d.plan(d.configOf(set(unk)))
+		if errs != nil {
+			t.Fatalf("%s: plan: %s", c.name, diagText(errs))
+		}
+		final, errs := d.plan(d.configOf(set(tfBool(c.to))))
+		if errs != nil {
+			t.Fatalf("%s: plan at apply: %s", c.name, diagText(errs))
+		}
+		d.consistent(first, final)
+		if !final.Equal(d.state) { // Terraform applies only a change
+			d.apply(final)
+		}
+		d.noDiff(d.configOf(set(tfBool(c.to))))
+		wantBool(t, c.name+": public", d.attr("public"), c.to)
+		if c.want != nil {
+			wantStrings(t, c.name+": allow_cidrs", d.attr("allow_cidrs"), c.want...)
+		} else {
+			wantStrings(t, c.name+": allow_cidrs", d.attr("allow_cidrs"))
+		}
 	}
 }

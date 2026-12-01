@@ -10,7 +10,9 @@
   (a variable known only at apply) on a machine that may be off is refused at
   plan time, as a known turn-on is: the apply could store `0.0.0.0/0` against
   the `[]` written. On a machine that is on, an unknown `public` is no
-  turn-on and `[]` plans.
+  turn-on and `[]` plans. The same holds for `public = true` with
+  `allow_cidrs = []` on a state that never read `public` (written by 0.25,
+  refresh skipped): refused at plan time; a refresh first lets it plan.
 - **Public refusals by code**: `public_switch_off`,
   `public_address_none_left`, `public_address_cap` and `public_ports_taken`
   read in the API's words with what to do next.
