@@ -158,8 +158,9 @@ func TestReadPortGroups(t *testing.T) {
 	}
 }
 
-// Sent only when written, [] included; never the offset, never a mirrored
-// group's ports, never a protocol or an address list left out.
+// Sent only when written, [] included; never the offset, never a Dynamic
+// group's ports (a Static group's: port_groups_static_test.go), never a
+// protocol or an address list left out.
 func TestPortGroupsSpec(t *testing.T) {
 	ctx := context.Background()
 	if got := portGroupsSpec(ctx, types.ListNull(portGroupType)); got != nil {

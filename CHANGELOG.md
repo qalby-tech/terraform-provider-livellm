@@ -10,14 +10,15 @@
   `udp` are its ports'. Kept in the order written; the same numbers plan no
   change, `count` reads back as their number. `count` and `ports` together,
   `tcp` or `udp` on a mirrored group's port, and a number twice are refused
-  at plan time.
+  at plan time. Needs LiveLLM API 0.103.7 or newer.
 - **`data.livellm_node_ports`**: the port range (`from`, `to`) and the
   numbers this workspace holds in it (`in_use`: `port`, `resource`, `group`).
+  Needs LiveLLM API 0.103.7 or newer.
 - **`data.livellm_screen_server`** reads a Windows machine's screen server
   (`state`: working, installing, failed, none, unsupported; `detail`; `log`);
   a stopped or unreachable machine reads as `machine-stopped` or
-  `machine-unreachable`. Nothing installs it.
-- These need LiveLLM API 0.103.7 or newer.
+  `machine-unreachable`. Nothing installs it. Needs LiveLLM API 0.103.7 or
+  newer.
 - `devices` and `livellm_machine_devices` are USB only (a controller or one
   device): a machine's GPU is `gpu`. The API refuses a GPU named in
   `devices` (`gpu_not_a_device`).

@@ -280,6 +280,38 @@ func TestStaticPortGroupErrors(t *testing.T) {
 	if n := strings.Count(all, "tcp and udp on a mirrored group's ports"); n != 1 {
 		t.Errorf("per-port protocols said %d times", n)
 	}
+	// Not known yet (a variable under terraform validate): judged at plan.
+	maybe := static("maybe", false, false, 30080)
+	maybe.Count = types.Int64Unknown()
+	maybeDyn := group("dyn")
+	maybeDyn.Mirrored, maybeDyn.Count, maybeDyn.Ports = types.BoolValue(true), types.Int64Value(2), types.ListUnknown(groupPortType)
+	if errs := portGroupErrors(ctx, portGroupList([]portGroupModel{maybe, maybeDyn})); len(errs) != 0 {
+		t.Errorf("unknown count or ports: %v", errs)
+	}
+}
+
+// mirrored not known at plan, ports written: count and each protocol after
+// the apply, the written numbers kept.
+func TestPlanPortGroupsMirroredUnknown(t *testing.T) {
+	ctx := context.Background()
+	var diags diag.Diagnostics
+	g := static("s", false, false, 30090, 30091)
+	g.Mirrored = types.BoolUnknown()
+	cfg := []portGroupModel{g}
+	planned := planPortGroups(ctx, cfg, nil, &diags)
+	assertPlanKeepsConfig(t, cfg, planned)
+	p := groupsOf(t, planned)[0]
+	if !p.Count.IsUnknown() || !p.Offset.IsUnknown() || !groupPortsOf(t, p.Ports)[0].TCP.IsUnknown() {
+		t.Errorf("planned %+v", p)
+	}
+	// Settled from a Static answer: no warning.
+	var sp map[string]any
+	_ = json.Unmarshal([]byte(`{"portGroups":[{"name":"s","mirrored":true,"count":2,"ports":[{"port":30090,"tcp":true},{"port":30091,"tcp":true}]}]}`), &sp)
+	m := vmResourceModel{Name: types.StringValue("box"), PortGroups: planned}
+	settleVMPortGroups(ctx, &m, sp, true, &diags)
+	if diags.WarningsCount() != 0 || groupsOf(t, m.PortGroups)[0].Count.ValueInt64() != 2 {
+		t.Errorf("settled %v %v", m.PortGroups, diags)
+	}
 }
 
 // After a write: a Static group planned unsorted and answered sorted settles

@@ -60,7 +60,10 @@ Data sources: [`livellm_workspace`](data-sources/workspace.md),
 [`livellm_hosts`](data-sources/hosts.md),
 [`livellm_machine_cores`](data-sources/machine_cores.md),
 [`livellm_machine_devices`](data-sources/machine_devices.md),
-[`livellm_gpu_models`](data-sources/gpu_models.md), [`livellm_gpus`](data-sources/gpus.md).
+[`livellm_gpu_models`](data-sources/gpu_models.md), [`livellm_gpus`](data-sources/gpus.md),
+[`livellm_gpu_driver`](data-sources/gpu_driver.md),
+[`livellm_screen_server`](data-sources/screen_server.md),
+[`livellm_node_ports`](data-sources/node_ports.md).
 
 Every resource can say where it runs with `placement_strategy`,
 `placement_region` and `placement_host`. Left out, LiveLLM picks the host (the

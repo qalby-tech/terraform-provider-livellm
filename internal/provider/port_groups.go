@@ -248,14 +248,26 @@ func planPortGroups(ctx context.Context, cfg, prior []portGroupModel, diags *dia
 		}
 		switch {
 		case !known(p.Mirrored):
+			// Shifted, Dynamic or Static once known: what the platform
+			// writes is known after the apply.
 			p.Offset = types.Int64Unknown()
 			if g.Ports.IsNull() {
 				p.Ports = types.ListUnknown(groupPortType)
+			} else {
+				_, p.Ports = planStaticPorts(ctx, g.Ports, types.BoolUnknown(), types.BoolUnknown(), diags)
+				p.Ports = keepWrittenProtocols(ctx, g.Ports, p.Ports, diags)
+				if g.Count.IsNull() {
+					p.Count = types.Int64Unknown()
+				}
 			}
 		case p.Mirrored.ValueBool():
 			p.Offset = types.Int64Value(0)
 			if !g.Ports.IsNull() {
-				p.Count, p.Ports = planStaticPorts(ctx, g.Ports, p.TCP, p.UDP, diags)
+				var count types.Int64
+				count, p.Ports = planStaticPorts(ctx, g.Ports, p.TCP, p.UDP, diags)
+				if g.Count.IsNull() {
+					p.Count = count
+				}
 			} else {
 				p.Ports = types.ListUnknown(groupPortType)
 				if kept && old.Mirrored.Equal(types.BoolValue(true)) && known(g.Count) && old.Count.Equal(g.Count) &&
@@ -309,6 +321,57 @@ func planStaticPorts(ctx context.Context, l types.List, tcp, udp types.Bool, dia
 		}
 	}
 	return types.Int64Value(int64(len(ps))), groupPortList(ps)
+}
+
+// keepWrittenProtocols is planned ports with each tcp and udp the
+// configuration writes kept as written (Terraform holds a written value).
+func keepWrittenProtocols(ctx context.Context, cfg, planned types.List, diags *diag.Diagnostics) types.List {
+	if !known(cfg) || !known(planned) {
+		return planned
+	}
+	var cs, ps []groupPortModel
+	diags.Append(cfg.ElementsAs(ctx, &cs, false)...)
+	diags.Append(planned.ElementsAs(ctx, &ps, false)...)
+	if len(cs) != len(ps) {
+		return planned
+	}
+	for i := range ps {
+		if !cs[i].TCP.IsNull() {
+			ps[i].TCP = cs[i].TCP
+		}
+		if !cs[i].UDP.IsNull() {
+			ps[i].UDP = cs[i].UDP
+		}
+	}
+	return groupPortList(ps)
+}
+
+// settleGroupPorts resolves a planned port's protocols left unknown from the
+// platform's copy of the same number (false when it has none).
+func settleGroupPorts(ctx context.Context, planned, have types.List) types.List {
+	var ps, hs []groupPortModel
+	planned.ElementsAs(ctx, &ps, false)
+	if known(have) {
+		have.ElementsAs(ctx, &hs, false)
+	}
+	byPort := map[int64]groupPortModel{}
+	for _, h := range hs {
+		byPort[h.Port.ValueInt64()] = h
+	}
+	changed := false
+	for i, p := range ps {
+		h := byPort[p.Port.ValueInt64()]
+		if p.TCP.IsUnknown() {
+			ps[i].TCP, changed = orFalse(h.TCP), true
+		}
+		if p.UDP.IsUnknown() {
+			ps[i].UDP, changed = orFalse(h.UDP), true
+		}
+	}
+	if !changed {
+		return planned
+	}
+	return groupPortList(ps)
 }
 
 // alignPortGroups is the groups as read (the platform keeps a mirrored
@@ -530,11 +593,11 @@ func portGroupErrors(ctx context.Context, l types.List) [][2]string {
 			case g.Count.IsNull() && g.Ports.IsNull():
 				errs = append(errs, [2]string{"A mirrored group needs count or ports",
 					fmt.Sprintf("Group %q is mirrored: set count (Dynamic, 1..64) or ports (Static, the exact numbers).", name)})
-			case !g.Count.IsNull() && !g.Ports.IsNull():
+			case known(g.Count) && known(g.Ports):
 				errs = append(errs, [2]string{"count and ports together",
 					fmt.Sprintf("Group %q is mirrored: set count (Dynamic) or ports (Static), not both.", name)})
 			}
-			if !g.Count.IsNull() || !known(g.Ports) {
+			if known(g.Count) || !known(g.Ports) {
 				continue
 			}
 		} else {
@@ -628,6 +691,8 @@ func settleVMPortGroups(ctx context.Context, m *vmResourceModel, sp map[string]a
 			if ok {
 				planned[i].Ports = h.Ports
 			}
+		} else {
+			planned[i].Ports = settleGroupPorts(ctx, g.Ports, h.Ports)
 		}
 		if g.Mirrored.IsUnknown() {
 			planned[i].Mirrored = types.BoolValue(ok && h.Mirrored.ValueBool())
