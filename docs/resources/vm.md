@@ -346,6 +346,38 @@ Those names are the machine's: the platform refuses another resource named
 `<machine>-host`, `<machine>-http`, `<machine>-internal` or `<machine>-rdp`
 next to it.
 
+### Public address
+
+`public` turns the machine's public address on or off: SSH, its `tcp`/`udp`
+ports and its port groups answer from outside, for `allow_cidrs` (on a
+desktop, Remote Desktop too when `public = true`). Changed in place.
+
+```terraform
+resource "livellm_vm" "build" {
+  name = "build"
+  # …credentials…
+
+  public      = false
+  allow_cidrs = ["203.0.113.0/24"] # kept while off
+}
+
+output "address" { value = livellm_vm.build.public_address }
+```
+
+- Left out of a create: the workspace's default. Left out later: the machine
+  keeps what it has.
+- `false` fails at apply where the workspace has no public switch
+  (`public_switch_off`).
+- Turning it on with `allow_cidrs` left out or empty opens it to
+  `0.0.0.0/0`; `allow_cidrs = []` with a turn-on is refused at plan time.
+  Turning it off keeps the list.
+- Turning it on again gives shifted port groups new offsets, and `ssh` a new
+  port on a shared address; a mirrored group whose numbers were taken
+  meanwhile fails at apply (`public_ports_taken`).
+- Where the cluster gives each machine an address of its own,
+  `public_address` holds it; none free fails at apply
+  (`public_address_none_left`, `public_address_cap`).
+
 ### Private addresses
 
 Where the platform offers private addresses, every new machine gets one
@@ -438,7 +470,8 @@ address left, and a private address where the platform offers none.
 - `ssh_keys` (List of String) SSH public keys for this machine alone, one `.pub` line each. They are installed for `username` next to the workspace's own keys (set on the console's Keys page), and a change reaches a running machine within a minute or two. On Windows they open SSH, with PowerShell as its shell. Leave it out to keep whatever the machine has. The platform keeps a machine's last keys, so replace a key rather than emptying the list — an empty list is refused at plan time.
 - `stopped` (Boolean) Halt the VM without destroying it — the disk is kept and billing drops to disk-only.
 - `stop_after` (String) Have the platform stop this machine after a while: a length of time such as `4h`, `90m` or `2h30m` (a minute to 30 days). See the example above for when the clock starts. Remove it to clear the stop time.
-- `allow_cidrs` (List of String) Source addresses (CIDRs) outside the workspace allowed to reach SSH and raw ports: omit for none, `0.0.0.0/0` for anyone. Who reaches the machine from inside the workspace is `reachable_from`.
+- `public` (Boolean) Public address: SSH, the `tcp`/`udp` ports and the port groups answer from outside, for `allow_cidrs`. Left out of a create: the workspace's default; left out later: kept. Changed in place. See [Public address](#public-address).
+- `allow_cidrs` (List of String) Source addresses (CIDRs) outside the workspace allowed to reach SSH and raw ports while `public` is on: `[]` for none, `0.0.0.0/0` for anyone. Left out, the machine keeps what it has (none on a new machine); a turn-on with none stores `0.0.0.0/0`. Who reaches the machine from inside the workspace is `reachable_from`.
 - `reachable_from` (List of String) Which other resources of the workspace may connect to this one: their names, or `["*"]` for the whole workspace, also resources made later (`"*"` goes alone). Left out when creating: none. Removing it later keeps the value the resource has; `[]` closes it. A replacement is a new resource: it starts from this attribute, and other resources lose its name (see [Replacing a resource](../index.md#replacing-a-resource)). Through a key, letting more in needs the **Network** permission, except between resources the key made itself or when this resource already lets the whole workspace in; setting `["*"]` always needs it (see [Inside the workspace](../index.md#inside-the-workspace)). `allow_cidrs` and public ports open nothing inside the workspace.
 - `private_network` (Boolean) Whether the machine has a private address: a fixed address of its own on a second network card (`enp2s0` on Linux), in a network only the workspace's machines share. Set when the machine is made: left out, it gets one wherever the platform offers private addresses (to Windows only where it says so); `false` makes it with one card. Fixed afterwards: another value on an existing machine is refused at plan time. See [Private addresses](#private-addresses).
 - `private_address` (String) The machine's private address, such as `172.16.0.12`. Asked for when the machine is made (left out: the next free one in the workspace's range), then fixed for the machine's life: another value on an existing machine is refused at plan time. Refused at plan time with `private_network = false`, or when it isn't one IPv4 address. Null on a machine without one.
@@ -468,6 +501,7 @@ address left, and a private address where the platform offers none.
 - `running_core_speed` (Number) Dedicated cores only: the clock in MHz of the cores the running machine got, when they are all of one speed. Null on shared cores (they have no clock), while it isn't running, when they run at different speeds, and where the servers list no speeds.
 - `running_mixed_speeds` (Boolean) Dedicated cores only: `true` when the running machine's cores run at different clock speeds (the console's "Mixed core speeds"), `false` when they are all of one speed. Null on shared cores (they have no clock), while it isn't running and where the servers list no speeds.
 - `running_cpu_model` (String) The CPU model of the server the running machine runs on, shared or dedicated cores (`"Intel Core i9-14900K"`). Null while it isn't running, and from a platform that doesn't say.
+- `public_address` (String) The machine's own public address, where the cluster gives each machine one. Null on a shared address (the host in `ssh`) and while `public` is `false`.
 - `private_mac` (String) The MAC of the machine's private card, for Windows and setups by hand. Null on a machine without a private address.
 
 ## Import
@@ -476,5 +510,5 @@ address left, and a private address where the platform offers none.
 terraform import livellm_vm.dev dev-box
 ```
 
-Import reads the machine's sizes, cores, devices, time zone, port groups and
-private address.
+Import reads the machine's sizes, cores, devices, time zone, port groups,
+private address and public address.

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.26.0
+
+- **`livellm_vm.public`**: the machine's public address on or off, in place.
+  Sent only when written: left out of a create, the workspace's default;
+  left out later, kept. `false` where the workspace has no public switch
+  fails at apply (`public_switch_off`). Needs LiveLLM API 0.97 or newer.
+- **`livellm_vm.public_address`** (read-only): the machine's own address
+  where the cluster gives each one; null on a shared address and while off.
+  Read on import.
+- **`livellm_vm.allow_cidrs` left out keeps the machine's list.** It used to
+  clear it on the next save; `[]` clears it now. A turn-on with the list left
+  out or empty stores `0.0.0.0/0`, read back after the apply;
+  `allow_cidrs = []` with a turn-on is refused at plan time.
+- A turn-on plans `ssh`, `endpoints` and shifted port groups' `offset` as
+  known after apply: the platform places them again.
+
 ## 0.25.0
 
 - **Static port groups.** A mirrored group in `livellm_vm`'s `port_groups`

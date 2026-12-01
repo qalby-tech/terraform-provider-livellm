@@ -207,9 +207,12 @@ func (r *vmResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp 
 			},
 			"allow_cidrs": schema.ListAttribute{
 				Optional:    true,
+				Computed:    true,
 				ElementType: types.StringType,
-				Description: "Source addresses (CIDRs) outside the workspace allowed to reach SSH and any raw ports: omit for none, " +
-					"\"0.0.0.0/0\" for anyone. Who reaches the machine from inside the workspace is reachable_from.",
+				Description: "Source addresses (CIDRs) outside the workspace allowed to reach SSH and any raw ports while public " +
+					"is on: [] for none, \"0.0.0.0/0\" for anyone. Left out, the machine keeps what it has (none on a new " +
+					"one); turning public on with none stores \"0.0.0.0/0\". Who reaches the machine from inside the " +
+					"workspace is reachable_from.",
 			},
 			"ready": schema.BoolAttribute{Computed: true, Description: "Whether the VM is up (false while stopped)."},
 			"ssh":   schema.StringAttribute{Computed: true, Description: "host:port to SSH into the VM, as reported by the platform."},
@@ -286,6 +289,7 @@ func (r *vmResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp 
 	}
 	withPlacement(resp.Schema.Attributes)
 	withPrivateAddress(resp.Schema.Attributes)
+	withPublicAddress(resp.Schema.Attributes)
 	withReach(resp.Schema.Attributes, "allow_cidrs and public ports open nothing inside the workspace: they are for "+
 		"addresses outside it.", false)
 }
@@ -344,6 +348,8 @@ type vmResourceModel struct {
 	PrivateNetwork    types.Bool     `tfsdk:"private_network"`
 	PrivateAddress    types.String   `tfsdk:"private_address"`
 	PrivateMac        types.String   `tfsdk:"private_mac"`
+	Public            types.Bool     `tfsdk:"public"`
+	PublicAddress     types.String   `tfsdk:"public_address"`
 	Ready             types.Bool     `tfsdk:"ready"`
 	RunningCoreSpeed  types.Int64    `tfsdk:"running_core_speed"`
 	RunningMixed      types.Bool     `tfsdk:"running_mixed_speeds"`
@@ -523,6 +529,10 @@ type vmWrite struct {
 	// writes them (an empty list removes them); left out, the platform keeps
 	// what the machine has.
 	devices, portGroups types.List
+	// public is the configuration's: sent only when it writes it; left out,
+	// the platform keeps what the machine has (a create: the workspace's
+	// default).
+	public types.Bool
 }
 
 // sends says what a write of these settings sends beside the machine's own:
@@ -600,6 +610,7 @@ func vmSpec(ctx context.Context, m vmResourceModel, wr vmWrite) map[string]any {
 	}
 	vmDevicesSpec(wr.devices, spec)
 	gpuRefSpec(m.GPU, spec)
+	vmPublicSpec(wr.public, spec)
 	if groups := portGroupsSpec(ctx, wr.portGroups); groups != nil {
 		spec["portGroups"] = groups
 	}
@@ -622,7 +633,8 @@ func vmSpec(ctx context.Context, m vmResourceModel, wr vmWrite) map[string]any {
 	if wr.stopAfter != "" {
 		spec["stopAfter"] = wr.stopAfter
 	}
-	if !m.AllowCIDRs.IsNull() {
+	// Unknown is a turn-on's to settle: left out, the platform opens an empty list.
+	if known(m.AllowCIDRs) {
 		var cidrs []string
 		m.AllowCIDRs.ElementsAs(ctx, &cidrs, false)
 		spec["allowCIDRs"] = cidrs
@@ -719,6 +731,7 @@ func refreshVMSpec(ctx context.Context, c *client.Client, m *vmResourceModel, wr
 		}
 		settleGPURef(&m.GPU, nil)
 		settleVMPrivate(m, nil, diags)
+		settleVMPublic(m, nil, false, diags)
 		return
 	}
 	m.ExpiresAt = types.StringValue(w.ExpiresAt)
@@ -733,6 +746,7 @@ func refreshVMSpec(ctx context.Context, c *client.Client, m *vmResourceModel, wr
 	settleVMTimeZone(m, w.VM, diags)
 	settleGPURef(&m.GPU, w.VM)
 	settleVMPrivate(m, w.VM, diags)
+	settleVMPublic(m, w.VM, known(wr.public), diags)
 }
 
 // readVMSizes fills the machine's sizes from the platform's copy: the
@@ -802,6 +816,9 @@ func (r *vmResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequ
 		return // destroy
 	}
 	planVMCores(ctx, req, resp)
+	if !resp.Diagnostics.HasError() {
+		planVMPublic(ctx, req, resp)
+	}
 	if req.State.Raw.IsNull() || resp.Diagnostics.HasError() {
 		return // create
 	}
@@ -837,7 +854,8 @@ func (r *vmResource) Create(ctx context.Context, req resource.CreateRequest, res
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	wr := vmWrite{password: cfg.PasswordWO.ValueString(), create: true, devices: cfg.Devices, portGroups: cfg.PortGroups}
+	wr := vmWrite{password: cfg.PasswordWO.ValueString(), create: true, devices: cfg.Devices, portGroups: cfg.PortGroups,
+		public: cfg.Public}
 	if !plan.Stopped.ValueBool() {
 		wr.stopAfter = plan.StopAfter.ValueString()
 	}
@@ -853,6 +871,17 @@ func (r *vmResource) Create(ctx context.Context, req resource.CreateRequest, res
 		// Born stopped: create, then immediately halt (stopped lives on the
 		// workload, not the create body).
 		w := client.Workload{ID: plan.Name.ValueString(), Type: plan.workloadType(), Stopped: true, VM: vmSpec(ctx, plan, vmWrite{})}
+		// The save replaces the machine: an allow list the create opened
+		// (public on, none written) goes back as the platform holds it.
+		if plan.AllowCIDRs.IsUnknown() {
+			if ws, err := r.data.Client.Workloads(ctx); err == nil {
+				if made := findWorkload(ws, w.ID); made != nil && made.VM != nil {
+					if l, ok := made.VM["allowCIDRs"]; ok {
+						w.VM["allowCIDRs"] = l
+					}
+				}
+			}
+		}
 		if err := r.data.Client.UpdateWorkload(ctx, w.ID, w); err != nil {
 			apiDiag(&resp.Diagnostics, "Cannot stop VM after create", err)
 		}
@@ -925,15 +954,8 @@ func (r *vmResource) Read(ctx context.Context, req resource.ReadRequest, resp *r
 	state.TimeZone = refreshVMTimeZone(state.TimeZone, sp)
 	refreshVMPrivate(&state, sp)
 	state.PortGroups = alignPortGroups(ctx, readPortGroups(sp), state.PortGroups)
-	if raw, ok := sp["allowCIDRs"].([]any); ok {
-		vals := make([]attr.Value, 0, len(raw))
-		for _, c := range raw {
-			if s, ok := c.(string); ok {
-				vals = append(vals, types.StringValue(s))
-			}
-		}
-		state.AllowCIDRs = types.ListValueMust(types.StringType, vals)
-	}
+	state.AllowCIDRs = readAllowCIDRs(state.AllowCIDRs, sp)
+	state.Public, state.PublicAddress = vmPublicRead(sp)
 	state.Backup = readVMBackup(sp["backup"])
 	state.Database = readMachineDatabases(sp)
 	state.ReachableFrom = readReach(ctx, state.ReachableFrom, w.ReachableFrom)
@@ -963,7 +985,8 @@ func (r *vmResource) Update(ctx context.Context, req resource.UpdateRequest, res
 		password = cfg.PasswordWO.ValueString()
 	}
 	reach := reachOf(ctx, cfg.ReachableFrom)
-	wr := vmWrite{password: password, stopAfter: stopAfterToSend(plan, state), devices: cfg.Devices, portGroups: cfg.PortGroups}
+	wr := vmWrite{password: password, stopAfter: stopAfterToSend(plan, state), devices: cfg.Devices, portGroups: cfg.PortGroups,
+		public: cfg.Public}
 	w := client.Workload{
 		ID:            plan.Name.ValueString(),
 		Type:          plan.workloadType(),
