@@ -11,10 +11,12 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
@@ -42,6 +44,11 @@ func TestPublicAttributes(t *testing.T) {
 		if r.RequiresReplace {
 			t.Error("public: replaces the machine")
 		}
+	}
+	// Remote Desktop: the API keeps a true sent to a machine that reads true
+	// by default unset, so true alone never promises it.
+	if !strings.Contains(p.Description, "Remote Desktop too, only when true is written at create or turned on from false") {
+		t.Errorf("public: description %q", p.Description)
 	}
 	a, ok := resp.Schema.Attributes["public_address"].(schema.StringAttribute)
 	if !ok || a.Optional || !a.Computed {
@@ -97,7 +104,9 @@ func TestPublicTurn(t *testing.T) {
 		{"save, left out", false, null, off, off, true, false},
 		{"save, on stays", false, on, on, on, true, false},
 		{"save, not known yet from off", false, unk, unk, off, false, false},
-		{"save, state never read", false, on, on, null, true, false},
+		{"save, state never read, on", false, on, on, null, false, false},
+		{"save, state never read, left out", false, null, unk, null, false, false},
+		{"save, state never read, off", false, off, off, null, true, false},
 	} {
 		got := publicTurn(c.create, c.cfg, c.plan, c.state)
 		if got.IsUnknown() == c.wantKnown || (c.wantKnown && got.ValueBool() != c.wantOn) {
@@ -916,5 +925,67 @@ func TestVMPublicSwitchOff(t *testing.T) {
 		TypeName: "livellm_vm", PriorState: d.dv(d.state), PlannedState: d.dv(planned), Config: d.dv(d.config)})
 	if errs := diagErrors(resp.Diagnostics); len(errs) == 0 || !strings.Contains(diagText(errs), "public_switch_off") {
 		t.Errorf("apply: %s", diagText(resp.Diagnostics))
+	}
+}
+
+// ModifyPlan on a state written before public existed (refresh skipped): it
+// may hide a false, so public = true is a possible turn-on and what a turn-on
+// moves (an empty allow list, a shifted group's offset, the address) is
+// planned unknown, never the state's known value.
+func TestVMModifyPlanPublicStateNeverRead(t *testing.T) {
+	ctx := context.Background()
+	b := func(v bool) tftypes.Value { return tftypes.NewValue(tftypes.Bool, v) }
+	shifted := portGroupModel{Name: types.StringValue("web"), Mirrored: types.BoolValue(false), Count: types.Int64Null(),
+		TCP: types.BoolValue(false), UDP: types.BoolValue(false), AllowCIDRs: stringList(nil), Offset: types.Int64Value(30000),
+		Ports: groupPortList([]groupPortModel{{Port: types.Int64Value(8080), TCP: types.BoolValue(true), UDP: types.BoolValue(false)}})}
+	groups := portGroupList([]portGroupModel{shifted})
+	for _, c := range []struct {
+		name    string
+		cfg     tftypes.Value
+		unknown bool
+	}{
+		{"true", b(true), true},
+		{"false", b(false), false},
+	} {
+		sr, cfg := vmPlanValue(t, map[string]tftypes.Value{"public": c.cfg})
+		_, plan := vmPlanValue(t, map[string]tftypes.Value{"public": c.cfg})
+		_, state := vmPlanValue(t, nil)
+		req := resource.ModifyPlanRequest{
+			Config: tfsdk.Config{Schema: sr.Schema, Raw: cfg},
+			Plan:   tfsdk.Plan{Schema: sr.Schema, Raw: plan},
+			State:  tfsdk.State{Schema: sr.Schema, Raw: state},
+		}
+		cs := tfsdk.State{Schema: sr.Schema, Raw: cfg}
+		for _, d := range []diag.Diagnostics{
+			cs.SetAttribute(ctx, path.Root("port_groups"), groups),
+			req.Plan.SetAttribute(ctx, path.Root("port_groups"), groups),
+			req.State.SetAttribute(ctx, path.Root("port_groups"), groups),
+		} {
+			if d.HasError() {
+				t.Fatal(d)
+			}
+		}
+		req.Config.Raw = cs.Raw
+		resp := &resource.ModifyPlanResponse{Plan: req.Plan}
+		(&vmResource{}).ModifyPlan(ctx, req, resp)
+		if resp.Diagnostics.HasError() {
+			t.Fatalf("%s: %v", c.name, resp.Diagnostics)
+		}
+		var allow, gl types.List
+		var addr types.String
+		resp.Plan.GetAttribute(ctx, path.Root("allow_cidrs"), &allow)
+		resp.Plan.GetAttribute(ctx, path.Root("public_address"), &addr)
+		resp.Plan.GetAttribute(ctx, path.Root("port_groups"), &gl)
+		var gs []portGroupModel
+		gl.ElementsAs(ctx, &gs, false)
+		if len(gs) != 1 {
+			t.Fatalf("%s: groups %v", c.name, gl)
+		}
+		if allow.IsUnknown() != c.unknown || gs[0].Offset.IsUnknown() != c.unknown {
+			t.Errorf("%s: allow_cidrs %v, offset %v", c.name, allow, gs[0].Offset)
+		}
+		if !addr.IsUnknown() {
+			t.Errorf("%s: public_address %v", c.name, addr)
+		}
 	}
 }

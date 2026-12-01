@@ -51,8 +51,9 @@ func withPublicAddress(attrs map[string]schema.Attribute) {
 	attrs["public"] = schema.BoolAttribute{
 		Optional: true,
 		Computed: true,
-		Description: "Public address: SSH, the tcp/udp ports and the port groups answer from outside, for allow_cidrs " +
-			"(on a desktop, Remote Desktop too when true). Left out of a create: the workspace's default. Left out " +
+		Description: "Public address: SSH, the tcp/udp ports and the port groups answer from outside, for allow_cidrs. " +
+			"On a desktop, Remote Desktop too, only when true is written at create or turned on from false; true on a " +
+			"machine that reads true by default changes nothing. Left out of a create: the workspace's default. Left out " +
 			"later: the machine keeps what it has. false is refused where the workspace has no public switch " +
 			"(public_switch_off). Turning it on gives shifted port groups new offsets; with allow_cidrs left out " +
 			"and none on the machine it opens to 0.0.0.0/0. Changed in place.",
@@ -68,7 +69,9 @@ func withPublicAddress(attrs map[string]schema.Attribute) {
 // publicTurn says whether a plan turns the machine's public address on:
 // on (true), not (false), or not known until apply (unknown). A create turns
 // it on only when the configuration writes true; a save when state holds
-// false and the plan doesn't.
+// false and the plan doesn't. A state that holds no public (written before
+// the attribute, refresh skipped) may hide a false: a plan that may be on is
+// then not known until apply.
 func publicTurn(create bool, cfgPublic, planPublic, statePublic types.Bool) types.Bool {
 	if create {
 		if cfgPublic.IsUnknown() {
@@ -76,7 +79,13 @@ func publicTurn(create bool, cfgPublic, planPublic, statePublic types.Bool) type
 		}
 		return types.BoolValue(cfgPublic.ValueBool())
 	}
-	if !known(statePublic) || statePublic.ValueBool() {
+	if known(planPublic) && !planPublic.ValueBool() {
+		return types.BoolValue(false)
+	}
+	if !known(statePublic) {
+		return types.BoolUnknown()
+	}
+	if statePublic.ValueBool() {
 		return types.BoolValue(false)
 	}
 	if planPublic.IsUnknown() {

@@ -15,6 +15,11 @@
   `allow_cidrs = []` with a turn-on is refused at plan time.
 - A turn-on plans shifted port groups' `offset` as known after apply: the
   platform places them again.
+  A state with no `public` yet (written by 0.25, refresh skipped) counts as a
+  possible turn-on.
+- Remote Desktop on a desktop is published only by `public = true` at create
+  or a turn-on from `false`; a desktop that reads `true` by default keeps it
+  unpublished.
 
 ## 0.25.0
 
