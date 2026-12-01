@@ -106,6 +106,8 @@ func publicTurn(create bool, cfgPublic, planPublic, statePublic types.Bool) type
 // as 0.0.0.0/0, and for one on a plan whose public is written (or not known
 // yet) and may turn on at apply: the configuration fixes the list at [], so
 // a turn-on would read back another value than the one planned.
+// A list not known until the first plan is judged by Terraform's plan at
+// apply, which runs this again with it known, before any write.
 func planAllowCIDRs(create bool, cfg, state types.List, cfgPublic, turn types.Bool) (types.List, *[2]string) {
 	if !cfg.IsNull() {
 		if known(cfg) && len(cfg.Elements()) == 0 {

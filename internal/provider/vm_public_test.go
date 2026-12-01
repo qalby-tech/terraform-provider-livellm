@@ -1191,3 +1191,51 @@ func TestVMPublicUnknownResolved(t *testing.T) {
 		}
 	}
 }
+
+// allow_cidrs not known until apply that resolves to [] on a turn-on: the
+// first plan can't judge it, and Terraform's plan at apply, with the value
+// known, refuses it before any write.
+func TestVMPublicUnknownAllowResolvedEmpty(t *testing.T) {
+	unkL := tftypes.NewValue(tftypes.List{ElementType: tftypes.String}, tftypes.UnknownValue)
+	unkB := tftypes.NewValue(tftypes.Bool, tftypes.UnknownValue)
+	for _, c := range []struct {
+		name   string
+		create bool
+		public tftypes.Value // at the first plan; true at apply
+	}{
+		{"create, true", true, tfBool(true)},
+		{"create, public unknown", true, unkB},
+		{"save from off, true", false, tfBool(true)},
+		{"save from off, public unknown", false, unkB},
+	} {
+		plat := &publicPlatform{}
+		d := newTFDriver(t, plat)
+		if !c.create {
+			d.run(d.configOf(map[string]tftypes.Value{"public": tfBool(false), "allow_cidrs": tfList()}))
+		}
+		plat.mu.Lock()
+		writes := len(plat.writes)
+		plat.mu.Unlock()
+		first, errs := d.plan(d.configOf(map[string]tftypes.Value{"public": c.public, "allow_cidrs": unkL}))
+		if errs != nil {
+			t.Fatalf("%s: plan: %s", c.name, diagText(errs))
+		}
+		var m map[string]tftypes.Value
+		_ = first.As(&m)
+		if m["allow_cidrs"].IsKnown() {
+			t.Errorf("%s: allow_cidrs planned %v", c.name, m["allow_cidrs"])
+		}
+		_, errs = d.plan(d.configOf(map[string]tftypes.Value{"public": tfBool(true), "allow_cidrs": tfList()}))
+		if len(errs) != 1 || errs[0].Summary != emptyAllowSummary {
+			t.Errorf("%s: plan at apply: %s", c.name, diagText(errs))
+		}
+		plat.mu.Lock()
+		if len(plat.writes) != writes {
+			t.Errorf("%s: %d writes", c.name, len(plat.writes)-writes)
+		}
+		plat.mu.Unlock()
+		// Resolved to a list, the same plan goes through.
+		d.run(d.configOf(map[string]tftypes.Value{"public": tfBool(true), "allow_cidrs": tfList("203.0.113.0/24")}))
+		wantStrings(t, c.name+": allow_cidrs", d.attr("allow_cidrs"), "203.0.113.0/24")
+	}
+}
